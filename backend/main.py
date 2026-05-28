@@ -12,6 +12,7 @@ All business logic lives in the agents.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncIterator
 
 import structlog
@@ -19,6 +20,8 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from backend.api.routes import backtest as backtest_routes
 from backend.api.routes import data as data_routes
@@ -115,10 +118,13 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # Permissive CORS for local dev; tighten for production.
+    # CORS — allow origins from settings.frontend_url (comma-separated list).
+    # In production set FRONTEND_URL to the Railway public URL.
+    # In local dev the default "http://localhost:5173" covers the Vite dev server.
+    allowed_origins = [o.strip() for o in settings.frontend_url.split(",") if o.strip()]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allowed_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -135,6 +141,23 @@ def create_app() -> FastAPI:
     app.include_router(strategies_routes.router)
     app.include_router(backtest_routes.router)
     app.include_router(explain_routes.router)
+
+    # Serve the compiled Vite frontend from frontend/dist/ when it exists.
+    # The SPA catch-all must come last so API routes take priority.
+    _dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    if _dist.is_dir():
+        # Mount static assets (JS/CSS/images) under their hashed paths.
+        app.mount("/assets", StaticFiles(directory=_dist / "assets"), name="static-assets")
+
+        # Serve any other static file that exists in dist/ (favicon, etc.).
+        app.mount("/static", StaticFiles(directory=_dist), name="static-root")
+
+        # SPA fallback — every unmatched path returns index.html so that
+        # React Router can handle client-side navigation.
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def spa_fallback(full_path: str) -> FileResponse:
+            index = _dist / "index.html"
+            return FileResponse(str(index))
 
     return app
 

@@ -7,6 +7,7 @@ Idempotent — safe to re-run. Run once after cloning the repo:
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -72,8 +73,28 @@ SEED_ASSETS: list[dict[str, str]] = [
 ]
 
 
-def _seed_assets(db) -> None:
-    for spec in SEED_ASSETS:
+# ---------------------------------------------------------------------------
+# Reduced asset list for fast demo / CI deploys.
+# Set DEMO_MODE=true to use this instead of the full SEED_ASSETS list.
+# ---------------------------------------------------------------------------
+DEMO_ASSETS: list[dict[str, str]] = [
+    # 2 equities
+    {"symbol": "AAPL", "asset_class": AssetClass.EQUITY, "name": "Apple Inc.", "exchange": "NASDAQ", "currency": "USD"},
+    {"symbol": "MSFT", "asset_class": AssetClass.EQUITY, "name": "Microsoft Corporation", "exchange": "NASDAQ", "currency": "USD"},
+    # 2 ETFs
+    {"symbol": "SPY", "asset_class": AssetClass.ETF, "name": "SPDR S&P 500 ETF", "exchange": "NYSE", "currency": "USD"},
+    {"symbol": "QQQ", "asset_class": AssetClass.ETF, "name": "Invesco QQQ Trust", "exchange": "NASDAQ", "currency": "USD"},
+    # 2 crypto
+    {"symbol": "BTC-USD", "asset_class": AssetClass.CRYPTO, "name": "Bitcoin", "exchange": "yfinance", "currency": "USD"},
+    {"symbol": "ETH-USD", "asset_class": AssetClass.CRYPTO, "name": "Ethereum", "exchange": "yfinance", "currency": "USD"},
+    # 2 FX
+    {"symbol": "EURUSD=X", "asset_class": AssetClass.FX, "name": "EUR / USD", "exchange": "OTC", "currency": "USD"},
+    {"symbol": "GBPUSD=X", "asset_class": AssetClass.FX, "name": "GBP / USD", "exchange": "OTC", "currency": "USD"},
+]
+
+
+def _seed_assets(db, assets: list[dict[str, str]]) -> None:
+    for spec in assets:
         existing = db.query(Asset).filter_by(symbol=spec["symbol"], exchange=spec["exchange"]).one_or_none()
         if existing is None:
             db.add(Asset(**spec, is_active=True, created_at=utcnow()))
@@ -103,11 +124,13 @@ def _seed_strategies(db) -> None:
 
 def main() -> None:
     configure_logging()
-    log.info("init_db.start")
+    demo_mode = os.getenv("DEMO_MODE", "false").lower() in ("1", "true", "yes")
+    assets = DEMO_ASSETS if demo_mode else SEED_ASSETS
+    log.info("init_db.start", demo_mode=demo_mode, asset_count=len(assets))
     init_db()
     db = SessionLocal()
     try:
-        _seed_assets(db)
+        _seed_assets(db, assets)
         _seed_strategies(db)
     finally:
         db.close()
