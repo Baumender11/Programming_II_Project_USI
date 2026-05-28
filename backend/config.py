@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import structlog
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -43,9 +43,14 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     log_level: str = "INFO"
+    # Railway injects PORT at runtime; uvicorn reads this in the Dockerfile CMD.
+    port: int = Field(default=8000, validation_alias=AliasChoices("PORT", "port"))
 
     # --- Frontend ------------------------------------------------------------
     frontend_api_url: str = "http://127.0.0.1:8000"
+    # Comma-separated list of allowed CORS origins.  In production set this to
+    # the Railway-assigned public URL, e.g. "https://my-app.up.railway.app".
+    frontend_url: str = "http://localhost:5173"
 
     # --- Data fetcher tuning -------------------------------------------------
     data_fetch_retry_max: int = 4
